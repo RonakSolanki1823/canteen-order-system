@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import Analytics from '../components/admin/AdminAnalytics'; // adjust the path
+
 import { Routes, Route, useNavigate, Link, useLocation } from 'react-router-dom';
 import {
   AppBar,
@@ -97,6 +99,8 @@ function AdminDashboard() {
     { text: 'Categories', icon: <CategoryIcon />, path: '/admin/categories' },
     { text: 'Food Items', icon: <FoodIcon />, path: '/admin/food-items' },
     { text: 'Orders', icon: <OrderIcon />, path: '/admin/orders' },
+    { text: 'Analytics', icon: <DashboardIcon />, path: '/admin/analytics' }, // ✅ add icon
+
   ];
   
   const drawer = (
@@ -314,6 +318,7 @@ function AdminDashboard() {
             <Route path="/categories" element={<Categories />} />
             <Route path="/food-items" element={<FoodItems />} />
             <Route path="/orders" element={<Orders />} />
+            <Route path="/analytics" element={<Analytics />} /> {/* New Analytics Route */}
           </Routes>
         </Container>
       </Box>

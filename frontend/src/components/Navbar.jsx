@@ -13,6 +13,11 @@ function Navbar() {
     setShowLoginPage(false); // Hide login page on cancel
   };
 
+  <Link to="/admin/analytics" className="px-4 py-2 hover:text-blue-500">
+  📊 Analytics
+</Link>
+
+
   return (
     <>
       <nav className="navbar">

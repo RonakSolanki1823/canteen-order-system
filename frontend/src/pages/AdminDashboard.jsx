@@ -49,6 +49,7 @@ const AdminDashboard = () => {
     { text: 'Completed Orders', icon: <CompletedIcon />, value: 'completed-orders' },
     { text: 'Food Items', icon: <RestaurantIcon />, value: 'food-items' },
     { text: 'Categories', icon: <CategoryIcon />, value: 'categories' },
+    { text: 'Analytics', icon: <DashboardIcon />, value: 'analytics' }, // ✅ new
   ];
 
   const renderContent = () => {
@@ -63,6 +64,8 @@ const AdminDashboard = () => {
         return <PendingOrders />;
       case 'completed-orders':
         return <CompletedOrders />;
+      case 'analytics':
+        return <Analytics />; // ✅ new
       default:
         return <PendingOrders />;
     }

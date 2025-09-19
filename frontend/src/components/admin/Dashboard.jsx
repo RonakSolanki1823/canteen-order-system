@@ -42,36 +42,64 @@ function Dashboard() {
     }, 1000);
   }, []);
 
-  const fetchDashboardData = async () => {
+const fetchDashboardData = async () => {
+  try {
+    // Fetch categories count
+    const categoriesResponse = await fetch('http://localhost:3000/api/categories');
+    const categoriesData = await categoriesResponse.json();
+    
+    // Fetch food items
+    const foodItemsResponse = await fetch('http://localhost:3000/api/food-items');
+    const foodItemsData = await foodItemsResponse.json();
+    
+    // Fetch pending orders
+    const pendingOrdersResponse = await fetch('http://localhost:3000/api/orders/pending');
+    const pendingOrdersData = await pendingOrdersResponse.json();
+    
+    // Fetch all orders for completed count and revenue
+    const ordersResponse = await fetch('http://localhost:3000/api/orders');
+    const ordersData = await ordersResponse.json();
+
+    let finalStats = {
+      categories: categoriesData.success ? categoriesData.categories.length : 0,
+      foodItems: foodItemsData.success ? foodItemsData.foodItems.length : 0,
+      pendingOrders: pendingOrdersData.success ? pendingOrdersData.orders.length : 0,
+      completedOrders: 0,
+      revenue: 0,
+      todayRevenue: 0
+    };
+
+    // Try to get accurate revenue from OrderItem table
     try {
-      // Fetch categories count
-      const categoriesResponse = await fetch('http://localhost:3000/api/categories');
-      const categoriesData = await categoriesResponse.json();
+      const revenueResponse = await fetch('http://localhost:3000/api/admin/revenue/total');
       
-      // Fetch food items
-      const foodItemsResponse = await fetch('http://localhost:3000/api/food-items');
-      const foodItemsData = await foodItemsResponse.json();
+      if (revenueResponse.ok) {
+        const revenueData = await revenueResponse.json();
+        console.log('Revenue endpoint response:', revenueData);
+        
+        if (revenueData.success && revenueData.data) {
+          // Use the accurate revenue calculation
+          finalStats.revenue = parseFloat(revenueData.data.total_revenue || 0);
+          finalStats.todayRevenue = parseFloat(revenueData.data.today_revenue || 0);
+          finalStats.completedOrders = parseInt(revenueData.data.total_completed_orders || 0);
+          
+          console.log('Using new revenue calculation:', finalStats);
+        } else {
+          throw new Error('Revenue endpoint returned invalid data');
+        }
+      } else {
+        throw new Error(`Revenue endpoint failed: ${revenueResponse.status}`);
+      }
+    } catch (revenueError) {
+      console.warn('New revenue endpoint failed, using fallback method:', revenueError);
       
-      // Fetch pending orders
-      const pendingOrdersResponse = await fetch('http://localhost:3000/api/orders/pending');
-      const pendingOrdersData = await pendingOrdersResponse.json();
-      
-      // Fetch all orders for completed count and revenue
-      const ordersResponse = await fetch('http://localhost:3000/api/orders');
-      const ordersData = await ordersResponse.json();
-      
-      // Fetch today's revenue
-      const todayRevenueResponse = await fetch('http://localhost:3000/api/admin/revenue/today');
-      const todayRevenueData = await todayRevenueResponse.json();
-      
-      // Calculate statistics
+      // FALLBACK: Use your original working method
       const completedOrders = ordersData.success ? 
         ordersData.orders.filter(order => order.status === 'Completed').length : 0;
       
-      // Calculate total revenue (simplified)
+      // Calculate total revenue (your original method)
       let totalRevenue = 0;
       if (ordersData.success) {
-        // This is simplified - in a real app you'd calculate from order details
         ordersData.orders.forEach(order => {
           if (order.total_amount) {
             totalRevenue += parseFloat(order.total_amount);
@@ -79,28 +107,39 @@ function Dashboard() {
         });
       }
       
-      // Update stats
-      setStats({
-        categories: categoriesData.success ? categoriesData.categories.length : 0,
-        foodItems: foodItemsData.success ? foodItemsData.foodItems.length : 0,
-        pendingOrders: pendingOrdersData.success ? pendingOrdersData.orders.length : 0,
-        completedOrders,
-        revenue: totalRevenue,
-        todayRevenue: todayRevenueData.success ? parseFloat(todayRevenueData.today_revenue) : 0
-      });
-      
-      // Get recent orders for display
-      if (ordersData.success) {
-        setRecentOrders(ordersData.orders.slice(0, 5));
+      // Fetch today's revenue using existing endpoint
+      let todayRevenue = 0;
+      try {
+        const todayRevenueResponse = await fetch('http://localhost:3000/api/admin/revenue/today');
+        if (todayRevenueResponse.ok) {
+          const todayRevenueData = await todayRevenueResponse.json();
+          todayRevenue = todayRevenueData.success ? parseFloat(todayRevenueData.today_revenue || 0) : 0;
+        }
+      } catch (err) {
+        console.warn('Today revenue endpoint also failed:', err);
       }
       
-      setLoading(false);
-    } catch (error) {
-      console.error('Error fetching dashboard data:', error);
-      setLoading(false);
+      finalStats.completedOrders = completedOrders;
+      finalStats.revenue = totalRevenue;
+      finalStats.todayRevenue = todayRevenue;
+      
+      console.log('Using fallback calculation:', finalStats);
     }
-  };
-
+    
+    // Update stats
+    setStats(finalStats);
+    
+    // Get recent orders for display
+    if (ordersData.success) {
+      setRecentOrders(ordersData.orders.slice(0, 5));
+    }
+    
+    setLoading(false);
+  } catch (error) {
+    console.error('Error fetching dashboard data:', error);
+    setLoading(false);
+  }
+};
   const StatCard = ({ title, value, icon, color, link, children }) => (
     <Card 
       sx={{ 

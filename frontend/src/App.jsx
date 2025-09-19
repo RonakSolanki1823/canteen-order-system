@@ -28,4 +28,9 @@ function App() {
   );
 }
 
+import AdminAnalytics from "./components/admin/AdminAnalytics";
+
+
+
+
 export default App;

@@ -2,6 +2,7 @@ require('dotenv').config();
 
 const express = require("express");
 const mysql = require('mysql2');
+const mysqlPromise = require('mysql2/promise');
 const cors = require("cors");
 const path = require('path');
 const fs = require('fs');
@@ -155,12 +156,25 @@ const db = mysql.createConnection({
   database: "canteen_db",
   port: 3306
 });
+
+// Promise-based MySQL connection for analytics
+const dbPromise = mysqlPromise.createPool({
+  host: "localhost",
+  user: "root",
+  password: "1823",
+  database: "canteen_db",
+  port: 3306,
+  waitForConnections: true,
+  connectionLimit: 10,
+  queueLimit: 0
+});
+
 db.connect((err) => {
   if (err) {
     console.error("Error connecting to database:", err);
     return;
   }
-  console.log("Connected to MySQL database.");
+  console.log("Connected to MySQL database");
 });
 
 // Handle login requests
@@ -1290,10 +1304,11 @@ app.get('/api/orders/current/:userId', async (req, res) => {
 // Order History endpoint
 app.get('/api/orders/history/:userId', (req, res) => {
   const userId = req.params.userId;
+
   const query = `
     SELECT 
       o.orderid,
-      o.order_date,
+      DATE_FORMAT(o.order_date, '%Y-%m-%d %H:%i:%s') as order_date, -- formatted date
       o.status,
       GROUP_CONCAT(
         CONCAT(f.name, ' (', oi.quantity, ')')
@@ -1305,7 +1320,7 @@ app.get('/api/orders/history/:userId', (req, res) => {
     JOIN OrderItem oi ON o.orderid = oi.orderid
     JOIN FoodItem f ON oi.fooditemid = f.fooditemid
     WHERE o.userid = ? AND o.status IN ('Completed', 'Processing', 'Ready', 'Cancelled')
-    GROUP BY o.orderid
+    GROUP BY o.orderid, o.order_date, o.status
     ORDER BY o.order_date DESC
   `;
   
@@ -1321,10 +1336,11 @@ app.get('/api/orders/history/:userId', (req, res) => {
 
     // Format the results to ensure numbers are properly parsed
     const formattedResults = results.map(order => ({
-      ...order,
-      total_amount: parseFloat(order.total_amount || 0),
-      order_date: new Date(order.order_date).toLocaleString()
-    }));
+  ...order,
+  total_amount: parseFloat(order.total_amount || 0),
+  // Do NOT convert order_date here; send as string
+  // order_date: order.order_date
+}));
 
     console.log('Order history for user', userId, ':', formattedResults);
 
@@ -1495,6 +1511,145 @@ app.get('/api/admin/revenue/today', (req, res) => {
     });
   });
 });
+// Add this endpoint to your existing server.js file after the existing analytics endpoints
+
+// 📊 Total Revenue Summary for Main Dashboard
+app.get('/api/admin/revenue/total', async (req, res) => {
+  try {
+    const [revenueData] = await dbPromise.query(`
+      SELECT 
+        COALESCE(SUM(CASE WHEN o.status = 'Completed' THEN oi.quantity * oi.price_at_order ELSE 0 END), 0) AS total_revenue,
+        COALESCE(SUM(CASE WHEN o.status = 'Completed' AND DATE(o.order_date) = CURDATE() THEN oi.quantity * oi.price_at_order ELSE 0 END), 0) AS today_revenue,
+        COALESCE(SUM(CASE WHEN o.status = 'Completed' AND WEEK(o.order_date, 1) = WEEK(CURDATE(), 1) AND YEAR(o.order_date) = YEAR(CURDATE()) THEN oi.quantity * oi.price_at_order ELSE 0 END), 0) AS week_revenue,
+        COALESCE(SUM(CASE WHEN o.status = 'Completed' AND MONTH(o.order_date) = MONTH(CURDATE()) AND YEAR(o.order_date) = YEAR(CURDATE()) THEN oi.quantity * oi.price_at_order ELSE 0 END), 0) AS month_revenue,
+        COUNT(CASE WHEN o.status = 'Completed' THEN 1 END) AS total_completed_orders,
+        COUNT(CASE WHEN o.status = 'Completed' AND DATE(o.order_date) = CURDATE() THEN 1 END) AS today_orders
+      FROM Orders o
+      LEFT JOIN OrderItem oi ON o.orderid = oi.orderid
+      WHERE o.status IN ('Completed', 'Cancelled', 'Pending', 'Processing');
+    `);
+
+    const result = revenueData[0] || {
+      total_revenue: 0,
+      today_revenue: 0,
+      week_revenue: 0,
+      month_revenue: 0,
+      total_completed_orders: 0,
+      today_orders: 0
+    };
+
+    // Convert to proper numbers
+    const formattedResult = {
+      total_revenue: parseFloat(result.total_revenue || 0),
+      today_revenue: parseFloat(result.today_revenue || 0),
+      week_revenue: parseFloat(result.week_revenue || 0),
+      month_revenue: parseFloat(result.month_revenue || 0),
+      total_completed_orders: parseInt(result.total_completed_orders || 0),
+      today_orders: parseInt(result.today_orders || 0)
+    };
+
+    console.log('Revenue data:', formattedResult); // Debug log
+
+    res.json({
+      success: true,
+      data: formattedResult
+    });
+
+  } catch (err) {
+    console.error('Total revenue error:', err);
+    res.status(500).json({
+      success: false,
+      error: "Failed to fetch total revenue data: " + err.message
+    });
+  }
+});
+
+// 📊 Dashboard Stats - Complete overview for main dashboard
+app.get('/api/admin/dashboard-stats', async (req, res) => {
+  try {
+    // Get comprehensive dashboard statistics
+    const [stats] = await dbPromise.query(`
+      SELECT 
+        -- Order counts
+        COUNT(CASE WHEN o.status = 'Pending' THEN 1 END) AS pending_orders,
+        COUNT(CASE WHEN o.status = 'Completed' THEN 1 END) AS completed_orders,
+        COUNT(CASE WHEN o.status = 'Cancelled' THEN 1 END) AS cancelled_orders,
+        COUNT(CASE WHEN o.status = 'Processing' THEN 1 END) AS processing_orders,
+        COUNT(*) AS total_orders,
+        
+        -- Revenue calculations
+        COALESCE(SUM(CASE WHEN o.status = 'Completed' THEN oi.quantity * oi.price_at_order ELSE 0 END), 0) AS total_revenue,
+        COALESCE(SUM(CASE WHEN o.status = 'Completed' AND DATE(o.order_date) = CURDATE() THEN oi.quantity * oi.price_at_order ELSE 0 END), 0) AS today_revenue,
+        COALESCE(SUM(CASE WHEN o.status = 'Completed' AND WEEK(o.order_date, 1) = WEEK(CURDATE(), 1) AND YEAR(o.order_date) = YEAR(CURDATE()) THEN oi.quantity * oi.price_at_order ELSE 0 END), 0) AS week_revenue,
+        COALESCE(SUM(CASE WHEN o.status = 'Completed' AND MONTH(o.order_date) = MONTH(CURDATE()) AND YEAR(o.order_date) = YEAR(CURDATE()) THEN oi.quantity * oi.price_at_order ELSE 0 END), 0) AS month_revenue,
+        
+        -- Customer count
+        COUNT(DISTINCT o.userid) AS total_customers,
+        COUNT(CASE WHEN DATE(o.order_date) = CURDATE() THEN DISTINCT o.userid END) AS today_customers
+      FROM Orders o
+      LEFT JOIN OrderItem oi ON o.orderid = oi.orderid;
+    `);
+
+    // Get food items count
+    const [foodStats] = await dbPromise.query(`
+      SELECT 
+        COUNT(*) AS total_food_items,
+        COUNT(CASE WHEN availability = 1 THEN 1 END) AS available_items,
+        COUNT(CASE WHEN availability = 0 THEN 1 END) AS unavailable_items,
+        COUNT(CASE WHEN stock_quantity > 0 THEN 1 END) AS in_stock_items,
+        COUNT(CASE WHEN stock_quantity = 0 THEN 1 END) AS out_of_stock_items
+      FROM FoodItem;
+    `);
+
+    // Get categories count
+    const [categoryStats] = await dbPromise.query(`
+      SELECT COUNT(*) AS total_categories FROM Category;
+    `);
+
+    const result = {
+      // Orders
+      pending_orders: parseInt(stats[0].pending_orders || 0),
+      completed_orders: parseInt(stats[0].completed_orders || 0),
+      cancelled_orders: parseInt(stats[0].cancelled_orders || 0),
+      processing_orders: parseInt(stats[0].processing_orders || 0),
+      total_orders: parseInt(stats[0].total_orders || 0),
+      
+      // Revenue
+      total_revenue: parseFloat(stats[0].total_revenue || 0),
+      today_revenue: parseFloat(stats[0].today_revenue || 0),
+      week_revenue: parseFloat(stats[0].week_revenue || 0),
+      month_revenue: parseFloat(stats[0].month_revenue || 0),
+      
+      // Customers
+      total_customers: parseInt(stats[0].total_customers || 0),
+      today_customers: parseInt(stats[0].today_customers || 0),
+      
+      // Food Items
+      total_food_items: parseInt(foodStats[0].total_food_items || 0),
+      available_items: parseInt(foodStats[0].available_items || 0),
+      unavailable_items: parseInt(foodStats[0].unavailable_items || 0),
+      in_stock_items: parseInt(foodStats[0].in_stock_items || 0),
+      out_of_stock_items: parseInt(foodStats[0].out_of_stock_items || 0),
+      
+      // Categories
+      total_categories: parseInt(categoryStats[0].total_categories || 0)
+    };
+
+    console.log('Dashboard stats:', result); // Debug log
+
+    res.json({
+      success: true,
+      data: result
+    });
+
+  } catch (err) {
+    console.error('Dashboard stats error:', err);
+    res.status(500).json({
+      success: false,
+      error: "Failed to fetch dashboard stats: " + err.message
+    });
+  }
+});
 
 // Create UserFavorites table if it doesn't exist
 const createUserFavoritesTable = `
@@ -1598,6 +1753,192 @@ app.get('/api/images', (req, res) => {
     });
   }
 });
+
+// backend/routes/analytics.js
+
+// 📊 Daily Sales Report
+app.get("/api/analytics/sales", async (req, res) => {
+  try {
+    const [rows] = await db.query(`
+      SELECT DATE(o.order_date) AS day,
+             SUM(CASE WHEN o.status = 'Completed' THEN oi.quantity * oi.price_at_order ELSE 0 END) AS completed_sales,
+             SUM(CASE WHEN o.status = 'Cancelled' THEN oi.quantity * oi.price_at_order ELSE 0 END) AS cancelled_sales,
+             SUM(oi.quantity * oi.price_at_order) AS total_sales,
+             COUNT(CASE WHEN o.status = 'Completed' THEN o.orderid END) AS completed_orders,
+             COUNT(CASE WHEN o.status = 'Cancelled' THEN o.orderid END) AS cancelled_orders,
+             COUNT(o.orderid) AS total_orders
+      FROM Orders o
+      JOIN OrderItem oi ON o.orderid = oi.orderid
+      WHERE o.status IN ('Completed', 'Cancelled')
+      GROUP BY DATE(o.order_date)
+      ORDER BY day;
+    `);
+    res.json(rows);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Failed to fetch sales data" });
+  }
+});
+
+// 📊 Top Selling Items
+app.get("/api/analytics/top-items", async (req, res) => {
+  try {
+    const [rows] = await db.query(`
+      SELECT f.name,
+             SUM(CASE WHEN o.status = 'Completed' THEN oi.quantity ELSE 0 END) AS completed_sold,
+             SUM(CASE WHEN o.status = 'Cancelled' THEN oi.quantity ELSE 0 END) AS cancelled_sold,
+             SUM(oi.quantity) AS total_sold,
+             COUNT(CASE WHEN o.status = 'Completed' THEN o.orderid END) AS completed_orders,
+             COUNT(CASE WHEN o.status = 'Cancelled' THEN o.orderid END) AS cancelled_orders
+      FROM OrderItem oi
+      JOIN FoodItem f ON oi.fooditemid = f.fooditemid
+      JOIN Orders o ON oi.orderid = o.orderid
+      WHERE o.status IN ('Completed', 'Cancelled')
+      GROUP BY f.name
+      ORDER BY total_sold DESC
+      LIMIT 10;
+    `);
+    res.json(rows);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Failed to fetch top items" });
+  }
+});
+
+// 📊 Customer Reports
+app.get("/api/analytics/customers", async (req, res) => {
+  try {
+    const [rows] = await db.query(`
+      SELECT u.name,
+             COUNT(CASE WHEN o.status = 'Completed' THEN o.orderid END) AS completed_orders,
+             COUNT(CASE WHEN o.status = 'Cancelled' THEN o.orderid END) AS cancelled_orders,
+             COUNT(o.orderid) AS total_orders,
+             SUM(CASE WHEN o.status = 'Completed' THEN oi.quantity * oi.price_at_order ELSE 0 END) AS completed_spent,
+             SUM(CASE WHEN o.status = 'Cancelled' THEN oi.quantity * oi.price_at_order ELSE 0 END) AS cancelled_spent,
+             SUM(oi.quantity * oi.price_at_order) AS total_spent
+      FROM User u
+      JOIN Orders o ON u.userid = o.userid
+      JOIN OrderItem oi ON o.orderid = oi.orderid
+      WHERE o.status IN ('Completed', 'Cancelled')
+      GROUP BY u.name
+      ORDER BY total_spent DESC;
+    `);
+    res.json(rows);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Failed to fetch customer report" });
+  }
+});
+
+// 📊 Orders by Hour (Peak Times)
+app.get("/api/analytics/peak-hours", async (req, res) => {
+  try {
+    const [rows] = await db.query(`
+      SELECT HOUR(order_date) AS hour,
+             COUNT(CASE WHEN status = 'Completed' THEN orderid END) AS completed_orders,
+             COUNT(CASE WHEN status = 'Cancelled' THEN orderid END) AS cancelled_orders,
+             COUNT(orderid) AS total_orders
+      FROM Orders
+      WHERE status IN ('Completed', 'Cancelled')
+      GROUP BY HOUR(order_date)
+      ORDER BY hour;
+    `);
+    res.json(rows);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Failed to fetch peak hours" });
+  }
+});
+
+// 📊 Order Status Breakdown
+app.get("/api/analytics/order-status", async (req, res) => {
+  try {
+    const [rows] = await db.query(`
+      SELECT 
+        status,
+        COUNT(orderid) AS order_count,
+        SUM(total_amount) AS total_amount,
+        ROUND(COUNT(orderid) * 100.0 / (SELECT COUNT(*) FROM Orders WHERE status IN ('Completed', 'Cancelled')), 2) AS percentage
+      FROM Orders
+      WHERE status IN ('Completed', 'Cancelled')
+      GROUP BY status
+      ORDER BY order_count DESC;
+    `);
+    res.json(rows);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Failed to fetch order status data" });
+  }
+});
+
+// 📊 Orders Summary - Comprehensive analytics
+app.get("/api/analytics/orders-summary", async (req, res) => {
+  try {
+    // Get total counts
+    const [totalCounts] = await dbPromise.query(`
+      SELECT 
+        COUNT(CASE WHEN status = 'Completed' THEN 1 END) AS total_completed,
+        COUNT(CASE WHEN status = 'Cancelled' THEN 1 END) AS total_cancelled,
+        COUNT(*) AS total_orders
+      FROM Orders
+      WHERE status IN ('Completed', 'Cancelled');
+    `);
+
+    // Get daily breakdown for the last 30 days
+    const [dailyBreakdown] = await dbPromise.query(`
+      SELECT 
+        DATE(order_date) AS date,
+        COUNT(CASE WHEN status = 'Completed' THEN 1 END) AS completed_orders,
+        COUNT(CASE WHEN status = 'Cancelled' THEN 1 END) AS cancelled_orders,
+        COUNT(*) AS total_orders
+      FROM Orders
+      WHERE status IN ('Completed', 'Cancelled')
+        AND order_date >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
+      GROUP BY DATE(order_date)
+      ORDER BY date DESC;
+    `);
+
+    // Get recent orders for additional context
+    const [recentOrders] = await dbPromise.query(`
+      SELECT 
+        o.orderid,
+        o.status,
+        COALESCE(SUM(oi.quantity * oi.price_at_order), 0) AS total_amount,
+        o.order_date,
+        u.name AS customer_name,
+        GROUP_CONCAT(f.name SEPARATOR ', ') AS items
+      FROM Orders o
+      JOIN User u ON o.userid = u.userid
+      LEFT JOIN OrderItem oi ON o.orderid = oi.orderid
+      LEFT JOIN FoodItem f ON oi.fooditemid = f.fooditemid
+      WHERE o.status IN ('Completed', 'Cancelled')
+      GROUP BY o.orderid, o.status, o.order_date, u.name
+      ORDER BY o.order_date DESC
+      LIMIT 10;
+    `);
+
+    res.json({
+      success: true,
+      data: {
+        summary: totalCounts[0],
+        dailyBreakdown: dailyBreakdown,
+        recentOrders: recentOrders
+      }
+    });
+  } catch (err) {
+    console.error('Orders summary error:', err);
+    res.status(500).json({ 
+      success: false,
+      error: "Failed to fetch orders summary data: " + err.message
+    });
+  }
+});
+
+module.exports = app;
+
+// Use the analytics routes
+//const analyticsRoutes = require('./backend/routes/analytics');
+//app.use('/api/analytics', analyticsRoutes);
 
 // Start server
 const PORT = 3000;
