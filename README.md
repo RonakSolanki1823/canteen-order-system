@@ -191,6 +191,6 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 
 ## Contact
 
-Ayush Mangela - [GitHub](https://github.com/Ayushmangela)
+Ronak Solanki - [GitHub](https://github.com/RonakSolanki1823)
 
-Project Link: [https://github.com/Ayushmangela/cante-order-system](https://github.com/Ayushmangela/canteen-order-system)
+Project Link: [https://github.com/RonakSolanki1823/cante-order-system](https://github.com/RonakSolanki1823/canteen-order-system)
