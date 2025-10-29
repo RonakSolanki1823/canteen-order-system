@@ -1025,10 +1025,13 @@ app.post('/api/orders', (req, res) => {
       }
 
       try {
-        // Create order
+        // Generate a random 6-digit token
+        const tokenNo = Math.floor(100000 + Math.random() * 900000).toString();
+
+        // Create order with token number
         const [orderResult] = await db.promise().query(
-          'INSERT INTO Orders (userid, status) VALUES (?, "Pending")',
-          [userId]
+          'INSERT INTO Orders (userid, status, token_no) VALUES (?, "Pending", ?)',
+          [userId, tokenNo]
         );
         const orderId = orderResult.insertId;
 
@@ -1058,6 +1061,7 @@ app.post('/api/orders', (req, res) => {
           success: true, 
           message: 'Order placed successfully',
           orderId,
+          tokenNo,
           items: cartItems 
         });
 
@@ -1286,7 +1290,8 @@ app.get('/api/orders/current/:userId', async (req, res) => {
         userid: order.userid,
         order_date: order.order_date,
         status: order.status,
-        notes: order.notes
+        notes: order.notes,
+        token_number: order.token_no || null  
       },
       items: formattedItems
     });
@@ -1308,6 +1313,7 @@ app.get('/api/orders/history/:userId', (req, res) => {
   const query = `
     SELECT 
       o.orderid,
+      o.token_no,
       DATE_FORMAT(o.order_date, '%Y-%m-%d %H:%i:%s') as order_date, -- formatted date
       o.status,
       GROUP_CONCAT(
@@ -1356,6 +1362,7 @@ app.get('/api/admin/orders', (req, res) => {
   const query = `
     SELECT 
       o.orderid,
+      o.token_no,
       u.name as user_name,
       o.order_date,
       o.status,
@@ -1364,7 +1371,7 @@ app.get('/api/admin/orders', (req, res) => {
     FROM Orders o
     JOIN User u ON o.userid = u.userid
     JOIN OrderItem oi ON o.orderid = oi.orderid
-    GROUP BY o.orderid, o.order_date, o.status, u.name
+    GROUP BY o.orderid, o.order_date, o.status, u.name, o.token_no
     ORDER BY o.order_date DESC
   `;
   
@@ -1385,6 +1392,7 @@ app.get('/api/admin/orders/:orderId', (req, res) => {
   const orderQuery = `
     SELECT 
       o.*,
+      o.token_no,
       u.name as user_name,
       u.email,
       u.phone
@@ -1437,6 +1445,7 @@ app.get('/api/admin/orders/:orderId', (req, res) => {
         // Ensure all order properties exist
         const orderDetails = {
           orderid: orderDetail.orderid,
+          token_no: orderDetail.token_no,
           user_name: orderDetail.user_name || 'Unknown',
           email: orderDetail.email || '',
           phone: orderDetail.phone || '',
@@ -1903,7 +1912,7 @@ app.get("/api/analytics/orders-summary", async (req, res) => {
       SELECT 
         o.orderid,
         o.status,
-        COALESCE(SUM(oi.quantity * oi.price_at_order), 0) AS total_amount,
+         COALESCE(SUM(oi.quantity * oi.price_at_order), 0) AS total_amount,
         o.order_date,
         u.name AS customer_name,
         GROUP_CONCAT(f.name SEPARATOR ', ') AS items

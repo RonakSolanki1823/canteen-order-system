@@ -163,6 +163,7 @@ const AllOrders = () => {
           <TableHead>
             <TableRow>
               <TableCell>Order ID</TableCell>
+              <TableCell>Token No</TableCell>
               <TableCell>Customer</TableCell>
               <TableCell>Date</TableCell>
               <TableCell>Status</TableCell>
@@ -173,6 +174,7 @@ const AllOrders = () => {
             {orders.map((order) => (
               <TableRow key={order.orderid}>
                 <TableCell>{order.orderid}</TableCell>
+                <TableCell>{order.token_no || '—'}</TableCell>
                 <TableCell>{order.user_name || 'Unknown'}</TableCell>
                 <TableCell>{order.order_date}</TableCell>
                 <TableCell>

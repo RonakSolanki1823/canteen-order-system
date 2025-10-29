@@ -344,7 +344,14 @@ function Orders() {
                           onClick={() => handleToggleOrderDetails(order.orderid)}
                           sx={{ cursor: 'pointer' }}
                         >
-                          <TableCell>#{order.orderid}</TableCell>
+                          <TableCell>
+  #{order.orderid}
+  {order.token_no && (
+    <Typography variant="caption" display="block" color="text.secondary">
+      Token: <strong>{order.token_no}</strong>
+    </Typography>
+  )}
+</TableCell>
                           <TableCell>{order.user_name}</TableCell>
                           <TableCell>
                             <Box sx={{ display: 'flex', alignItems: 'center' }}>
@@ -481,6 +488,24 @@ function Orders() {
                                     )}
                                     
                                     <Box sx={{ mt: 2, textAlign: 'right' }}>
+                                      <Box sx={{ mt: 2, mb: 2, textAlign: 'left' }}>
+  {orderDetails[order.orderid].data.token_no && (
+    <Typography
+      variant="h6"
+      sx={{
+        display: 'inline-block',
+        backgroundColor: theme.palette.primary.light,
+        color: 'white',
+        px: 2,
+        py: 0.5,
+        borderRadius: 1,
+        fontWeight: 600,
+      }}
+    >
+      🧾 Token No: {orderDetails[order.orderid].data.token_no}
+    </Typography>
+  )}
+</Box>
                                       <Grid container spacing={1} justifyContent="flex-end">
                                         <Grid item xs={6} sm={3}>
                                           <Typography variant="body2" color="text.secondary">

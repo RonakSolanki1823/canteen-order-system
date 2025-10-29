@@ -122,6 +122,17 @@ const CurrentOrder = ({ user }) => {
               <Typography variant="h6">
                 #{currentOrder.orderid}
               </Typography>
+              {currentOrder.token_number && (
+  <>
+    <Typography variant="subtitle1" color="text.secondary" sx={{ mt: 2 }}>
+      Token Number
+    </Typography>
+    <Typography variant="h5" sx={{ fontWeight: 'bold', color: 'primary.main' }}>
+      #{currentOrder.token_number}
+    </Typography>
+  </>
+)}
+
             </Grid>
             <Grid item xs={12} sm={6}>
               <Typography variant="subtitle1" color="text.secondary">

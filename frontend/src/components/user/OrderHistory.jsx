@@ -10,12 +10,9 @@ import {
   AccordionSummary,
   AccordionDetails,
   Chip,
-  Paper,
   TablePagination,
 } from '@mui/material';
-import {
-  ExpandMore as ExpandMoreIcon,
-} from '@mui/icons-material';
+import { ExpandMore as ExpandMoreIcon } from '@mui/icons-material';
 
 const OrderHistory = () => {
   const [orders, setOrders] = useState([]);
@@ -41,9 +38,9 @@ const OrderHistory = () => {
     try {
       const response = await fetch(`http://localhost:3000/api/orders/history/${user.userid}`);
       const data = await response.json();
-      
+
       console.log('Order history data:', data); // Debug log
-      
+
       if (data.success) {
         setOrders(data.orders || []);
       }
@@ -54,18 +51,18 @@ const OrderHistory = () => {
     }
   };
 
-const formatDate = (dateString) => {
-  if (!dateString) return 'N/A';
-  const date = new Date(dateString);
-  if (isNaN(date.getTime())) return 'Invalid date';
-  return date.toLocaleString('en-US', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-};
+  const formatDate = (dateString) => {
+    if (!dateString) return 'N/A';
+    const date = new Date(dateString);
+    if (isNaN(date.getTime())) return 'Invalid date';
+    return date.toLocaleString('en-US', {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  };
 
   const getStatusColor = (status) => {
     switch (status?.toLowerCase()) {
@@ -139,32 +136,58 @@ const formatDate = (dateString) => {
             .slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
             .map((order) => (
               <Accordion key={order.orderid} sx={{ mb: 2 }}>
+                {/* ----------- ORDER HEADER SECTION ----------- */}
                 <AccordionSummary expandIcon={<ExpandMoreIcon />}>
                   <Grid container spacing={2} alignItems="center">
-                    <Grid item xs={12} sm={3}>
-                      <Typography variant="subtitle1">
+                    <Grid item xs={12} sm={4}>
+                      <Typography variant="subtitle1" sx={{ fontWeight: 'bold' }}>
                         Order #{order.orderid}
+                        {order.token_no && (
+                          <Typography
+                            component="span"
+                            sx={{
+                              ml: 1,
+                              fontSize: '0.85rem',
+                              backgroundColor: '#1976d2',
+                              color: 'white',
+                              px: 1.2,
+                              py: 0.3,
+                              borderRadius: '8px',
+                              fontWeight: 500,
+                            }}
+                          >
+                            Token No: {order.token_no}
+                          </Typography>
+                        )}
                       </Typography>
                     </Grid>
+
                     <Grid item xs={12} sm={4}>
                       <Typography variant="body2" color="text.secondary">
                         {formatDate(order.order_date)}
                       </Typography>
                     </Grid>
-                    <Grid item xs={12} sm={3}>
+
+                    <Grid item xs={12} sm={2}>
                       <Typography variant="subtitle1" color="primary">
                         ₹{(order.total_amount || 0).toFixed(2)}
                       </Typography>
                     </Grid>
+
                     <Grid item xs={12} sm={2}>
                       <Chip
-                        label={order.status?.charAt(0).toUpperCase() + order.status?.slice(1).toLowerCase()}
+                        label={
+                          order.status?.charAt(0).toUpperCase() +
+                          order.status?.slice(1).toLowerCase()
+                        }
                         color={getStatusColor(order.status)}
                         size="small"
                       />
                     </Grid>
                   </Grid>
                 </AccordionSummary>
+
+                {/* ----------- ORDER DETAILS SECTION ----------- */}
                 <AccordionDetails>
                   <Box>
                     <Typography variant="subtitle2" gutterBottom>
@@ -173,6 +196,14 @@ const formatDate = (dateString) => {
                     <Typography variant="body2" color="text.secondary" paragraph>
                       {order.items}
                     </Typography>
+
+                    {/* 🔹 Token number inside expanded details */}
+                    {order.token_no && (
+                      <Typography variant="body2" sx={{ mb: 1 }}>
+                        <strong>Token Number:</strong> {order.token_no}
+                      </Typography>
+                    )}
+
                     <Typography variant="subtitle2" color="primary">
                       Total Amount: ₹{(order.total_amount || 0).toFixed(2)}
                     </Typography>
